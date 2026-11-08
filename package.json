@@ -1,0 +1,16 @@
+{
+  "name": "translator-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Monorepo for PLaMo-3-Translate powered PDF and Web extension translators",
+  "scripts": {
+    "dev:web": "pnpm --filter @translator/web dev",
+    "dev:ext": "pnpm --filter @translator/extension dev",
+    "build": "pnpm -r run build",
+    "clean": "pnpm -r run clean"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  }
+}

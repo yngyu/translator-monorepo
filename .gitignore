@@ -1,0 +1,10 @@
+node_modules
+dist
+.output
+.wxt
+storage
+data
+.env
+.env.*
+*.pdf
+.DS_Store
