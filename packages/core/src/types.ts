@@ -5,6 +5,8 @@ export interface TranslationOptions {
   targetLang?: TargetLanguage;
   form?: FormStyle;
   bilingual?: boolean;
+  splitShortLines?: boolean;
+  pages?: string;
 }
 
 export interface ClientConfig {
@@ -35,6 +37,9 @@ export interface JobCheckpoint {
   totalBlocks: number;
   translatedBlocks: number;
   progressPercent: number;
+  stage?: string;
+  monoPdfPath?: string;
+  dualPdfPath?: string;
   errorMessage?: string;
   // Checkpoint: page -> blocks
   pages: {

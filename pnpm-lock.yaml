@@ -20,9 +20,6 @@ importers:
       '@translator/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@translator/pdf-engine':
-        specifier: workspace:*
-        version: link:../../packages/pdf-engine
     devDependencies:
       '@types/chrome':
         specifier: ^0.0.308
@@ -42,9 +39,6 @@ importers:
       '@translator/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@translator/pdf-engine':
-        specifier: workspace:*
-        version: link:../../packages/pdf-engine
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1

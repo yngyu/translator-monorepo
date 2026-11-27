@@ -1,31 +1,33 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
-import {
-  JobCheckpoint,
-  TranslationOptions,
-  LlamaClient,
-  packBatch,
-  formatBatchPrompt,
-  unpackBatchResponse,
-} from "@translator/core";
-import { parsePdfToPages, markdownToTypst } from "@translator/pdf-engine";
+import { JobCheckpoint, TranslationOptions } from "@translator/core";
+
+interface WorkerJobStatus {
+  job_id: string;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress_percent: number;
+  mono_pdf: string | null;
+  dual_pdf: string | null;
+  error: string | null;
+}
 
 export class JobManager {
   private storageDir: string;
-  private client: LlamaClient;
+  private workerUrl: string;
   private jobs: Map<string, JobCheckpoint> = new Map();
   private runningJobs: Set<string> = new Set();
 
-  constructor(storageDir: string, client: LlamaClient) {
+  constructor(storageDir: string, workerUrl: string) {
     this.storageDir = storageDir;
-    this.client = client;
+    this.workerUrl = workerUrl.replace(/\/+$/, "");
   }
 
   async init(): Promise<void> {
     await fs.mkdir(this.storageDir, { recursive: true });
     await this.loadExistingJobs();
-    // Pod 再起動時に未完了のタスクがあれば自動再開
+    // Pod 再起動時に未完了のタスクがあれば自動再開 (BabelDOC の翻訳キャッシュが再利用される)
     this.resumeIncompleteJobs();
   }
 
@@ -51,8 +53,15 @@ export class JobManager {
 
   private resumeIncompleteJobs(): void {
     for (const job of this.jobs.values()) {
-      if (job.status === "translating" || job.status === "parsing") {
-        console.log(`[JobManager] Detected interrupted job ${job.id} (${job.filename}). Resuming from checkpoint...`);
+      if (
+        job.status === "pending" ||
+        job.status === "parsing" ||
+        job.status === "translating" ||
+        job.status === "rendering"
+      ) {
+        console.log(
+          `[JobManager] Detected interrupted job ${job.id} (${job.filename}). Resuming via pdf-worker...`
+        );
         this.processJob(job.id).catch((err) => {
           console.error(`[JobManager] Error resuming job ${job.id}:`, err);
         });
@@ -70,7 +79,11 @@ export class JobManager {
     );
   }
 
-  async createJob(filename: string, fileBuffer: Buffer, options: TranslationOptions): Promise<JobCheckpoint> {
+  async createJob(
+    filename: string,
+    fileBuffer: Buffer,
+    options: TranslationOptions
+  ): Promise<JobCheckpoint> {
     const id = crypto.randomUUID();
     const jobDir = path.join(this.storageDir, id);
     await fs.mkdir(jobDir, { recursive: true });
@@ -83,6 +96,7 @@ export class JobManager {
       id,
       filename,
       status: "pending",
+      stage: "queued",
       createdAt: now,
       updatedAt: now,
       options,
@@ -97,7 +111,6 @@ export class JobManager {
     this.jobs.set(id, job);
     await this.saveJobState(job);
 
-    // 非同期でパイプラインを開始
     this.processJob(id).catch((err) => {
       console.error(`[JobManager] Job ${id} processing error:`, err);
     });
@@ -109,6 +122,22 @@ export class JobManager {
     job.updatedAt = new Date().toISOString();
     const statePath = path.join(this.storageDir, job.id, "state.json");
     await fs.writeFile(statePath, JSON.stringify(job, null, 2), "utf-8");
+  }
+
+  private async waitForWorkerReady(maxAttempts = 30): Promise<void> {
+    for (let i = 0; i < maxAttempts; i++) {
+      try {
+        const res = await fetch(`${this.workerUrl}/health`);
+        if (res.ok) {
+          const data = (await res.json()) as { model_ready?: boolean };
+          if (data.model_ready) return;
+        }
+      } catch {
+        // Sidecar may still be starting up
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    throw new Error(`pdf-worker at ${this.workerUrl} did not become ready in time`);
   }
 
   async processJob(jobId: string): Promise<void> {
@@ -125,126 +154,68 @@ export class JobManager {
     const inputPdfPath = path.join(jobDir, "input.pdf");
 
     try {
-      // 1. Parsing (未パースの場合のみ)
-      if (job.pages.length === 0) {
-        job.status = "parsing";
-        await this.saveJobState(job);
-
-        const pdfBuffer = await fs.readFile(inputPdfPath);
-        const parsedPages = await parsePdfToPages(pdfBuffer);
-
-        job.totalPages = parsedPages.length;
-        job.pages = parsedPages.map((p) => ({
-          pageNumber: p.pageNumber,
-          blocks: p.blocks,
-        }));
-
-        let totalTranslatable = 0;
-        for (const p of job.pages) {
-          for (const b of p.blocks) {
-            if (b.isTranslatable) totalTranslatable++;
-          }
-        }
-        job.totalBlocks = Math.max(1, totalTranslatable);
-      }
-
-      // 2. Translating (中断された箇所から再開)
       job.status = "translating";
+      job.stage = "waiting_worker";
       await this.saveJobState(job);
 
-      for (const page of job.pages) {
-        job.currentPage = page.pageNumber;
+      await this.waitForWorkerReady();
 
-        // まだ翻訳されていないブロックのみを抽出
-        const uncompletedBlocks = page.blocks.filter((b) => b.isTranslatable && !b.translated);
+      const enqueueRes = await fetch(`${this.workerUrl}/translate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          job_id: jobId,
+          input_path: inputPdfPath,
+          output_dir: jobDir,
+          lang_in: "en",
+          lang_out: job.options.targetLang || "ja",
+          form: job.options.form || "polite",
+          split_short_lines: job.options.splitShortLines ?? true,
+          pages: job.options.pages || null,
+        }),
+      });
 
-        if (uncompletedBlocks.length > 0) {
-          const batches = packBatch(
-            uncompletedBlocks.map((b) => ({ id: b.id, text: b.original })),
-            1200
-          );
-
-          for (const batch of batches) {
-            const promptText = formatBatchPrompt(batch);
-            const translatedRaw = await this.client.translate(promptText, job.options);
-
-            const parts = unpackBatchResponse(translatedRaw, batch.length);
-            if (parts) {
-              for (let i = 0; i < batch.length; i++) {
-                const block = page.blocks.find((b) => b.id === batch[i].id);
-                if (block) block.translated = parts[i];
-              }
-            } else {
-              // 分割不整合時は1ブロックずつフォールバック
-              for (const item of batch) {
-                const block = page.blocks.find((b) => b.id === item.id);
-                if (block) {
-                  block.translated = await this.client.translate(block.original, job.options);
-                }
-              }
-            }
-          }
-        }
-
-        // ページごとの翻訳ブロック数を集計
-        let doneCount = 0;
-        for (const p of job.pages) {
-          for (const b of p.blocks) {
-            if (b.isTranslatable && b.translated) doneCount++;
-          }
-        }
-        job.translatedBlocks = doneCount;
-        job.progressPercent = Math.round((doneCount / job.totalBlocks) * 100);
-
-        // ★ Checkpoint: ページ完了ごとにディスクへ保存 (Pod 再起動対策)
-        await this.saveJobState(job);
+      if (!enqueueRes.ok) {
+        const errText = await enqueueRes.text();
+        throw new Error(`pdf-worker rejected job (${enqueueRes.status}): ${errText}`);
       }
 
-      // 3. Rendering Markdown & Typst
-      job.status = "rendering";
-      await this.saveJobState(job);
+      // Poll pdf-worker until completed or failed
+      while (true) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const statusRes = await fetch(`${this.workerUrl}/jobs/${jobId}`);
+        if (!statusRes.ok) {
+          throw new Error(`Failed to fetch worker job status (${statusRes.status})`);
+        }
+        const workerState = (await statusRes.json()) as WorkerJobStatus;
 
-      const renderBilingual = job.options.bilingual ?? false;
-      const fullMarkdown = this.renderFullMarkdown(job, renderBilingual);
-      const outMdPath = path.join(jobDir, "output.md");
-      await fs.writeFile(outMdPath, fullMarkdown, "utf-8");
+        job.stage = workerState.stage;
+        job.progressPercent = workerState.progress_percent;
 
-      const typstSource = markdownToTypst(fullMarkdown, path.parse(job.filename).name);
-      const outTypPath = path.join(jobDir, "output.typ");
-      await fs.writeFile(outTypPath, typstSource, "utf-8");
+        if (workerState.status === "completed") {
+          job.status = "completed";
+          job.progressPercent = 100;
+          job.monoPdfPath = workerState.mono_pdf || undefined;
+          job.dualPdfPath = workerState.dual_pdf || undefined;
+          await this.saveJobState(job);
+          console.log(`[JobManager] Job ${jobId} completed via BabelDOC worker.`);
+          break;
+        }
 
-      job.status = "completed";
-      job.progressPercent = 100;
-      await this.saveJobState(job);
-      console.log(`[JobManager] Job ${jobId} successfully completed.`);
+        if (workerState.status === "failed") {
+          throw new Error(workerState.error || "Unknown error in pdf-worker");
+        }
+
+        await this.saveJobState(job);
+      }
     } catch (err: any) {
       console.error(`[JobManager] Job ${jobId} failed:`, err);
       job.status = "failed";
+      job.stage = "failed";
       job.errorMessage = err?.message || String(err);
       await this.saveJobState(job);
     } finally {
       this.runningJobs.delete(jobId);
     }
-  }
-
-  private renderFullMarkdown(job: JobCheckpoint, bilingual: boolean): string {
-    const pageOutputs: string[] = [];
-
-    for (const page of job.pages) {
-      const blockOutputs: string[] = [];
-      for (const b of page.blocks) {
-        const text = b.translated || b.original;
-        if (b.prefix) {
-          blockOutputs.push(`${b.prefix}${text}`);
-        } else if (b.isTranslatable && bilingual) {
-          blockOutputs.push(`${text}\n\n> *${b.original}*`);
-        } else {
-          blockOutputs.push(text);
-        }
-      }
-      pageOutputs.push(blockOutputs.join("\n\n"));
-    }
-
-    return pageOutputs.join("\n\n---\n\n");
   }
 }

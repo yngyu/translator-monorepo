@@ -13,8 +13,7 @@
     "compile": "tsc --noEmit"
   },
   "dependencies": {
-    "@translator/core": "workspace:*",
-    "@translator/pdf-engine": "workspace:*"
+    "@translator/core": "workspace:*"
   },
   "devDependencies": {
     "@types/chrome": "^0.0.308",

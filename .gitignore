@@ -2,9 +2,13 @@ node_modules
 dist
 .output
 .wxt
+.venv
+__pycache__
+*.pyc
 storage
 data
 .env
 .env.*
+!.env.example
 *.pdf
 .DS_Store

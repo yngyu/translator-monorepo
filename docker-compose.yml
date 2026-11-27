@@ -1,0 +1,33 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      STORAGE_DIR: /data/jobs
+      PDF_WORKER_URL: http://pdf-worker:8001
+    volumes:
+      - ./data:/data
+    depends_on:
+      - pdf-worker
+    restart: unless-stopped
+
+  pdf-worker:
+    build:
+      context: ./services/pdf-worker
+      dockerfile: Dockerfile
+    environment:
+      LLAMA_API_URL: ${LLAMA_API_URL:?LLAMA_API_URL must be set in .env}
+      LLAMA_API_KEY: ${LLAMA_API_KEY:-}
+      LLAMA_MODEL: ${LLAMA_MODEL:-plamo-3-translate}
+      WORKER_QPS: ${WORKER_QPS:-2}
+    volumes:
+      - ./data:/data
+      - babeldoc-cache:/root/.cache/babeldoc
+    restart: unless-stopped
+
+volumes:
+  babeldoc-cache:
