@@ -13,6 +13,7 @@ from babeldoc.format.pdf.translation_config import TranslationConfig, WatermarkO
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from pdf_worker.pdf_links import preserve_pdf_links_and_toc
 from pdf_worker.translator import PlamoTranslator
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -128,8 +129,16 @@ def _run_translation(req: TranslateRequest):
 
         if mono_src and Path(mono_src).exists():
             shutil.copy2(mono_src, mono_out)
+            try:
+                preserve_pdf_links_and_toc(input_path, mono_out, is_dual=False, pages=pages_arg)
+            except Exception as exc:
+                logger.warning("Job %s: failed to preserve links/TOC in mono PDF: %s", job_id, exc)
         if dual_src and Path(dual_src).exists():
             shutil.copy2(dual_src, dual_out)
+            try:
+                preserve_pdf_links_and_toc(input_path, dual_out, is_dual=True, pages=pages_arg)
+            except Exception as exc:
+                logger.warning("Job %s: failed to preserve links/TOC in dual PDF: %s", job_id, exc)
 
         if not mono_out.exists() and not dual_out.exists():
             raise RuntimeError("BabelDOC finished without producing any output PDF files")
