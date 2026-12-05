@@ -1,47 +1,113 @@
 import { defineBackground } from "wxt/utils/define-background";
-import { LlamaClient, TranslationOptions } from "../lib/client";
+import { browser } from "wxt/browser";
+import { LlamaClient, type TranslationOptions } from "../lib/client";
+import { loadConfig, type BackgroundMessage } from "../lib/config";
+
+const MAX_CACHE_ENTRIES = 2000;
 
 export default defineBackground(() => {
-  console.log("[Background] PLaMo Translator Service Worker initialized.");
+  console.log("[Background] PLaMo Page Translator initialized.");
 
-  async function getClient(): Promise<LlamaClient> {
-    const data = await chrome.storage.sync.get(["apiUrl", "apiKey"]);
-    const apiUrl = (data.apiUrl || "").trim();
-    if (!apiUrl) {
-      throw new Error("API URL が未設定です。拡張機能の設定画面（Options）でエンドポイントを指定してください。");
+  const cache = new Map<string, string>();
+
+  function cacheGet(key: string): string | undefined {
+    const val = cache.get(key);
+    if (val !== undefined) {
+      // Refresh LRU order
+      cache.delete(key);
+      cache.set(key, val);
     }
-    const apiKey = (data.apiKey || "").trim();
-
-    return new LlamaClient({
-      apiUrl,
-      apiKey,
-      timeoutMs: 60_000,
-    });
+    return val;
   }
 
-  // Handle messages from content script or popup
-  chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  function cacheSet(key: string, value: string): void {
+    if (cache.has(key)) {
+      cache.delete(key);
+    } else if (cache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey !== undefined) cache.delete(oldestKey);
+    }
+    cache.set(key, value);
+  }
+
+  async function handleMessage(request: BackgroundMessage) {
     if (request.type === "TRANSLATE_TEXT") {
-      (async () => {
-        try {
-          const client = await getClient();
-          const options: TranslationOptions = {
-            targetLang: request.targetLang || "ja",
-            form: request.form || "polite",
-          };
-          const translated = await client.translate(request.text, options);
-          sendResponse({ success: true, translated });
-        } catch (err: any) {
-          sendResponse({ success: false, error: err?.message || String(err) });
+      try {
+        const config = await loadConfig();
+        if (!config.apiUrl) {
+          throw new Error("API URL が未設定です。拡張機能の設定画面で llama.cpp のエンドポイントを指定してください。");
         }
-      })();
-      return true; // Keep message channel open for async response
+
+        const targetLang = request.targetLang || "ja";
+        const form = request.form || config.form;
+        const text = (request.text || "").trim();
+        if (!text) {
+          return { success: true, translated: "", cached: true };
+        }
+
+        const cacheKey = `${config.apiUrl}|${config.modelName}|${targetLang}|${form}|${text}`;
+        const hit = cacheGet(cacheKey);
+        if (hit !== undefined) {
+          return { success: true, translated: hit, cached: true };
+        }
+
+        const client = new LlamaClient({
+          apiUrl: config.apiUrl,
+          apiKey: config.apiKey,
+          modelName: config.modelName,
+          timeoutMs: 60_000,
+        });
+
+        const options: TranslationOptions = { targetLang, form };
+        const translated = await client.translate(text, options);
+        cacheSet(cacheKey, translated);
+        return { success: true, translated, cached: false };
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        return { success: false, error: message };
+      }
     }
 
     if (request.type === "GET_CONFIG") {
-      chrome.storage.sync.get(["apiUrl", "apiKey"], (items) => {
-        sendResponse(items);
-      });
+      return await loadConfig();
+    }
+
+    if (request.type === "TEST_CONNECTION") {
+      try {
+        const apiUrl = (request.apiUrl || "").trim();
+        if (!apiUrl) {
+          throw new Error("API URL を入力してください");
+        }
+        const client = new LlamaClient({
+          apiUrl,
+          apiKey: (request.apiKey || "").trim(),
+          modelName: (request.modelName || "plamo-3-translate").trim() || "plamo-3-translate",
+          timeoutMs: 15_000,
+        });
+        const sample = await client.translate("Hello, world!", { targetLang: "ja", form: "polite" }, 1);
+        return { success: true, sample };
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        return { success: false, error: message };
+      }
+    }
+
+    return undefined;
+  }
+
+  browser.runtime.onMessage.addListener((request: unknown, _sender, sendResponse) => {
+    if (!request || typeof request !== "object" || !("type" in request)) return;
+    const msg = request as BackgroundMessage;
+    if (
+      msg.type === "TRANSLATE_TEXT" ||
+      msg.type === "GET_CONFIG" ||
+      msg.type === "TEST_CONNECTION"
+    ) {
+      handleMessage(msg)
+        .then(sendResponse)
+        .catch((err) => {
+          sendResponse({ success: false, error: err instanceof Error ? err.message : String(err) });
+        });
       return true;
     }
   });

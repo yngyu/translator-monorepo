@@ -2,69 +2,184 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>PLaMo Translator</title>
+  <title>PLaMo ページ翻訳</title>
   <style>
+    * { box-sizing: border-box; }
     body {
-      width: 300px;
+      width: 320px;
       margin: 0;
-      padding: 16px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      color: #1e293b;
-      background-color: #f8fafc;
+      padding: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+      color: #0f172a;
+      background: #f8fafc;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
     }
     h1 {
-      font-size: 16px;
-      margin: 0 0 12px 0;
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0;
       display: flex;
       align-items: center;
       gap: 6px;
     }
+    .settings-link {
+      font-size: 12px;
+      color: #475569;
+      text-decoration: none;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+    }
+    .settings-link:hover { background: #e2e8f0; color: #0f172a; }
+    .banner {
+      display: none;
+      background: #fef3c7;
+      border: 1px solid #fcd34d;
+      color: #92400e;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      margin-bottom: 10px;
+      line-height: 1.45;
+    }
     .card {
       background: #ffffff;
       border: 1px solid #e2e8f0;
-      border-radius: 8px;
+      border-radius: 10px;
       padding: 12px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
-    p.hint {
-      font-size: 12px;
-      color: #475569;
-      margin: 0 0 8px 0;
-      line-height: 1.5;
-    }
-    button {
+    .primary-btn {
       width: 100%;
-      padding: 8px 12px;
+      padding: 10px 12px;
       background: #4f46e5;
-      color: white;
+      color: #ffffff;
       border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .primary-btn:hover:not(:disabled) { background: #4338ca; }
+    .primary-btn:disabled { background: #94a3b8; cursor: not-allowed; }
+    .primary-btn.stop { background: #e11d48; }
+    .primary-btn.stop:hover { background: #be123c; }
+    .section-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #64748b;
+      margin: 10px 0 6px 0;
+    }
+    .seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: #f1f5f9;
+      padding: 3px;
+      border-radius: 8px;
+    }
+    .seg.two {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .seg button {
+      border: none;
+      background: transparent;
+      color: #475569;
+      padding: 6px 4px;
       border-radius: 6px;
+      font-size: 12px;
       font-weight: 500;
       cursor: pointer;
-      font-size: 13px;
     }
-    button:hover { background: #4338ca; }
-    .footer {
-      display: flex;
-      justify-content: flex-end;
+    .seg button.active {
+      background: #ffffff;
+      color: #4f46e5;
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+    .seg button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .progress-wrap {
+      display: none;
+      margin-top: 10px;
+    }
+    .progress-bar-bg {
+      width: 100%;
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: #4f46e5;
+      transition: width 0.25s ease;
+    }
+    .status-text {
+      margin-top: 6px;
       font-size: 11px;
+      color: #475569;
+      line-height: 1.4;
     }
-    .footer a { color: #64748b; text-decoration: none; cursor: pointer; }
-    .footer a:hover { text-decoration: underline; }
+    .error-text {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #dc2626;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .hint {
+      font-size: 11px;
+      color: #64748b;
+      line-height: 1.5;
+      margin: 0;
+    }
   </style>
 </head>
 <body>
-  <h1>🌐 PLaMo Translator</h1>
+  <header>
+    <h1>🌐 PLaMo ページ翻訳</h1>
+    <a id="open-options" class="settings-link">⚙️ 設定</a>
+  </header>
+
+  <div id="config-warning" class="banner">
+    API URL が未設定です。「⚙️ 設定」から llama.cpp の URL を入力してください。
+  </div>
 
   <div class="card">
-    <p class="hint">Webページ上のテキストを選択すると、その場で日本語に翻訳できます。</p>
-    <button id="inline-translate-btn">ページ全体をインライン対訳化</button>
-    <div id="status" style="font-size: 11px; color: #64748b; margin-top: 6px;"></div>
+    <button id="translate-btn" class="primary-btn">このページを翻訳</button>
+
+    <div class="section-label">表示モード</div>
+    <div class="seg" id="mode-seg">
+      <button type="button" data-mode="replace">置換</button>
+      <button type="button" data-mode="bilingual">対訳</button>
+      <button type="button" data-mode="original">原文</button>
+    </div>
+
+    <div class="section-label">文体</div>
+    <div class="seg two" id="form-seg">
+      <button type="button" data-form="polite">です・ます</button>
+      <button type="button" data-form="plain">だ・である</button>
+    </div>
+
+    <div id="progress-wrap" class="progress-wrap">
+      <div class="progress-bar-bg">
+        <div id="progress-fill" class="progress-bar-fill"></div>
+      </div>
+      <div id="status-text" class="status-text"></div>
+    </div>
+    <div id="error-text" class="error-text"></div>
   </div>
 
-  <div class="footer">
-    <a id="open-options">⚙️ 設定 (API URL / Token)</a>
-  </div>
+  <p class="hint">
+    表示中の画面から優先的に翻訳します。置換モードでは、日本語にホバーまたは選択すると原文を確認できます。
+  </p>
 
   <script type="module" src="./index.ts"></script>
 </body>

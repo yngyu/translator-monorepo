@@ -2,55 +2,126 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>PLaMo Translator 設定</title>
+  <meta name="manifest.open_in_tab" content="true">
+  <title>PLaMo ページ翻訳 設定</title>
   <style>
+    * { box-sizing: border-box; }
     body {
-      max-width: 480px;
-      margin: 40px auto;
-      padding: 0 20px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      color: #1e293b;
+      max-width: 520px;
+      margin: 36px auto;
+      padding: 0 20px 40px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+      color: #0f172a;
+      background: #f8fafc;
     }
-    h1 { font-size: 20px; margin-bottom: 20px; }
+    .panel {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+    h1 { font-size: 20px; margin: 0 0 20px 0; }
     .field { margin-bottom: 16px; }
-    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-    input[type="text"], input[type="password"] {
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #334155; }
+    input[type="text"], input[type="password"], input[type="number"], select {
       width: 100%;
-      padding: 8px 12px;
+      padding: 9px 12px;
       border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      box-sizing: border-box;
+      border-radius: 8px;
       font-size: 14px;
+      background: #ffffff;
+      color: #0f172a;
+    }
+    small {
+      display: block;
+      margin-top: 4px;
+      color: #64748b;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 20px;
     }
     button {
       padding: 10px 16px;
-      background: #4f46e5;
-      color: white;
-      border: none;
-      border-radius: 6px;
-      font-weight: 500;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 14px;
       cursor: pointer;
+      border: none;
     }
-    button:hover { background: #4338ca; }
-    .status { margin-top: 12px; font-size: 13px; color: #16a34a; font-weight: 500; }
+    .btn-primary { background: #4f46e5; color: #ffffff; flex: 1; }
+    .btn-primary:hover { background: #4338ca; }
+    .btn-secondary { background: #e2e8f0; color: #1e293b; }
+    .btn-secondary:hover { background: #cbd5e1; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status {
+      margin-top: 14px;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
   </style>
 </head>
 <body>
-  <h1>⚙️ PLaMo Translator 設定</h1>
+  <div class="panel">
+    <h1>⚙️ PLaMo ページ翻訳 設定</h1>
 
-  <div class="field">
-    <label for="api-url">llama.cpp API URL</label>
-    <input type="text" id="api-url" placeholder="https://your-server.example.com">
-    <small style="color: #64748b; font-size: 11px;">※ /v1/chat/completions は自動補完されます</small>
+    <div class="field">
+      <label for="api-url">llama.cpp API URL</label>
+      <input type="text" id="api-url" placeholder="https://your-server.example.com または http://localhost:8080">
+      <small>※ <code>/v1/chat/completions</code> は自動補完されます</small>
+    </div>
+
+    <div class="field">
+      <label for="api-key">API Token / Key（任意）</label>
+      <input type="password" id="api-key" placeholder="不要な場合は空欄のままでOK">
+    </div>
+
+    <div class="field">
+      <label for="model-name">モデル名</label>
+      <input type="text" id="model-name" placeholder="plamo-3-translate">
+    </div>
+
+    <div class="grid">
+      <div class="field">
+        <label for="default-mode">デフォルト表示モード</label>
+        <select id="default-mode">
+          <option value="replace">日本語に置換（ホバーで原文）</option>
+          <option value="bilingual">対訳（原文の下に日本語）</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="form-style">デフォルト文体</label>
+        <select id="form-style">
+          <option value="polite">です・ます</option>
+          <option value="plain">だ・である</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="concurrency">同時翻訳リクエスト数 (1〜6)</label>
+      <input type="number" id="concurrency" min="1" max="6" value="2">
+      <small>llama.cpp の並列スロット数に合わせて調整してください（迷ったら 2〜3 推奨）</small>
+    </div>
+
+    <div class="actions">
+      <button type="button" id="test-btn" class="btn-secondary">接続テスト</button>
+      <button type="button" id="save-btn" class="btn-primary">設定を保存</button>
+    </div>
+    <div id="save-status" class="status"></div>
   </div>
-
-  <div class="field">
-    <label for="api-key">API Token / Key</label>
-    <input type="password" id="api-key" placeholder="Enter your API token">
-  </div>
-
-  <button id="save-btn">設定を保存</button>
-  <div id="save-status" class="status"></div>
 
   <script type="module" src="./index.ts"></script>
 </body>
