@@ -1,5 +1,5 @@
 import { defineBackground } from "wxt/utils/define-background";
-import { LlamaClient, TranslationOptions } from "@translator/core";
+import { LlamaClient, TranslationOptions } from "../lib/client";
 
 export default defineBackground(() => {
   console.log("[Background] PLaMo Translator Service Worker initialized.");

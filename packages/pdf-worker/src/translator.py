@@ -1,8 +1,13 @@
 import logging
+import threading
 import openai
 from babeldoc.translator.translator import BaseTranslator
 
 logger = logging.getLogger(__name__)
+
+
+class _TranslationFailed(Exception):
+    """Raised internally to prevent BaseTranslator.translate() from caching fallback text."""
 
 
 class PlamoTranslator(BaseTranslator):
@@ -29,6 +34,11 @@ class PlamoTranslator(BaseTranslator):
         super().__init__(lang_in, lang_out, ignore_cache)
         self.model = model
         self.form = form
+        self._stats_lock = threading.Lock()
+        self.total_calls = 0
+        self.api_success_count = 0
+        self.api_failure_count = 0
+        self.last_error: str | None = None
         self.add_cache_impact_parameters("model", model)
         self.add_cache_impact_parameters("form", form)
         self.client = openai.OpenAI(
@@ -36,6 +46,20 @@ class PlamoTranslator(BaseTranslator):
             api_key=api_key or "no-key",
             timeout=timeout,
         )
+
+    def translate(self, text, ignore_cache=False, rate_limit_params: dict | None = None):
+        has_text = bool(text and text.strip())
+        if has_text:
+            with self._stats_lock:
+                self.total_calls += 1
+        try:
+            return super().translate(text, ignore_cache=ignore_cache, rate_limit_params=rate_limit_params)
+        except _TranslationFailed as exc:
+            with self._stats_lock:
+                self.api_failure_count += 1
+                self.last_error = str(exc)
+            logger.warning("PLaMo translation failed, falling back to original text without caching: %s", exc)
+            return text
 
     def do_llm_translate(self, text: str | None, rate_limit_params: dict | None = None):
         raise NotImplementedError
@@ -56,7 +80,12 @@ class PlamoTranslator(BaseTranslator):
                 ],
             )
             content = resp.choices[0].message.content
-            return content.strip() if content else text
+            if not content or not content.strip():
+                raise _TranslationFailed("Empty response from PLaMo API")
+            with self._stats_lock:
+                self.api_success_count += 1
+            return content.strip()
+        except _TranslationFailed:
+            raise
         except Exception as exc:
-            logger.warning("PLaMo translation failed, falling back to original text: %s", exc)
-            return text
+            raise _TranslationFailed(str(exc)) from exc

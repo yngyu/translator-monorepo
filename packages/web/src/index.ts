@@ -12,6 +12,23 @@ const app = new Hono();
 const PDF_WORKER_URL = (process.env.PDF_WORKER_URL || "http://127.0.0.1:8001").replace(/\/+$/, "");
 const PORT = parseInt(process.env.PORT || "3000", 10);
 const STORAGE_DIR = path.resolve(process.env.STORAGE_DIR || "storage/jobs");
+const MAX_PDF_BYTES = parseInt(process.env.MAX_PDF_BYTES || String(100 * 1024 * 1024), 10);
+
+function isValidPagesSpec(pages: string): boolean {
+  const parts = pages.split(",").map((p) => p.trim());
+  if (parts.length === 0 || parts.some((p) => !p)) return false;
+  return parts.every((part) => {
+    if (/^\d+$/.test(part)) return parseInt(part, 10) >= 1;
+    const m = part.match(/^(\d*)-(\d*)$/);
+    if (!m) return false;
+    const [, start, end] = m;
+    if (!start && !end) return false;
+    if (start && parseInt(start, 10) < 1) return false;
+    if (end && parseInt(end, 10) < 1) return false;
+    if (start && end && parseInt(start, 10) > parseInt(end, 10)) return false;
+    return true;
+  });
+}
 
 const jobManager = new JobManager(STORAGE_DIR, PDF_WORKER_URL);
 await jobManager.init();
@@ -38,23 +55,52 @@ app.get("/api/jobs/:id", (c) => {
   return c.json(job);
 });
 
+app.delete("/api/jobs/:id", async (c) => {
+  const jobId = c.req.param("id");
+  const result = await jobManager.deleteJob(jobId);
+  if (result === "not_found") {
+    return c.json({ error: "Job not found" }, 404);
+  }
+  if (result === "running") {
+    return c.json({ error: "Cannot delete a running job" }, 409);
+  }
+  return c.json({ status: "deleted", id: jobId });
+});
+
 app.post("/api/jobs", async (c) => {
   const body = await c.req.parseBody();
   const file = body["file"];
-  const form = (body["form"] as "polite" | "plain") || "polite";
+  const rawForm = typeof body["form"] === "string" && body["form"] ? body["form"] : "polite";
   const splitShortLines = body["splitShortLines"] !== "false";
   const pages = typeof body["pages"] === "string" ? body["pages"].trim() : "";
 
   if (!file || typeof file === "string") {
-    return c.json({ error: "PDF file is required" }, 400);
+    return c.json({ error: "PDFファイルを選択してください" }, 400);
+  }
+  if (rawForm !== "polite" && rawForm !== "plain") {
+    return c.json({ error: "文体(form)は 'polite' または 'plain' を指定してください" }, 400);
+  }
+  if (pages && !isValidPagesSpec(pages)) {
+    return c.json({ error: "ページ指定の形式が不正です（例: 1-5, 8）" }, 400);
   }
 
   const arrayBuffer = await file.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
 
+  if (buffer.length === 0) {
+    return c.json({ error: "ファイルが空です" }, 400);
+  }
+  if (buffer.length > MAX_PDF_BYTES) {
+    const maxMb = Math.round(MAX_PDF_BYTES / (1024 * 1024));
+    return c.json({ error: `ファイルサイズが上限 (${maxMb}MB) を超えています` }, 413);
+  }
+  if (!buffer.subarray(0, 1024).includes(Buffer.from("%PDF-"))) {
+    return c.json({ error: "有効なPDFファイルではありません" }, 400);
+  }
+
   const job = await jobManager.createJob(file.name, buffer, {
     targetLang: "ja",
-    form,
+    form: rawForm,
     splitShortLines,
     pages: pages || undefined,
   });
@@ -122,7 +168,7 @@ app.get("/", (c) => {
     <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 mb-10">
       <form id="upload-form" class="space-y-6">
         <div id="drop-zone" class="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-xl p-8 text-center cursor-pointer transition-colors bg-slate-50 hover:bg-indigo-50/30">
-          <input type="file" id="file-input" accept=".pdf" class="hidden" required>
+          <input type="file" id="file-input" accept=".pdf" class="hidden">
           <div class="flex flex-col items-center pointer-events-none">
             <i class="fa-solid fa-cloud-arrow-up text-4xl text-slate-400 mb-3"></i>
             <p class="text-sm font-semibold text-slate-700" id="file-name-display">
@@ -197,8 +243,13 @@ app.get("/", (c) => {
       e.preventDefault();
       dropZone.classList.remove('border-indigo-500');
       if (e.dataTransfer.files.length > 0) {
+        const dropped = e.dataTransfer.files[0];
+        if (!dropped.name.toLowerCase().endsWith('.pdf') && dropped.type !== 'application/pdf') {
+          alert('PDFファイルのみ選択できます');
+          return;
+        }
         fileInput.files = e.dataTransfer.files;
-        fileNameDisplay.textContent = e.dataTransfer.files[0].name;
+        fileNameDisplay.textContent = dropped.name;
         fileNameDisplay.classList.add('text-indigo-600', 'font-bold');
       }
     });
@@ -226,7 +277,8 @@ app.get("/", (c) => {
           fileNameDisplay.classList.remove('text-indigo-600', 'font-bold');
           updateJobs();
         } else {
-          alert('開始に失敗しました');
+          const data = await res.json().catch(() => ({}));
+          alert('開始に失敗しました: ' + (data.error || res.status));
         }
       } catch (err) {
         alert('エラーが発生しました: ' + err);
@@ -236,39 +288,112 @@ app.get("/", (c) => {
       }
     });
 
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatDate(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return String(iso);
+      return d.toLocaleString('ja-JP', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+
+    let lastJobsHtml = '';
+
     async function updateJobs() {
       try {
         const res = await fetch('/api/jobs');
         if (!res.ok) return;
         const jobs = await res.json();
         if (jobs.length === 0) {
-          jobsList.innerHTML = '<p class="text-slate-400 text-sm text-center py-4">タスクはありません</p>';
+          const emptyHtml = '<p class="text-slate-400 text-sm text-center py-4">タスクはありません</p>';
+          if (lastJobsHtml !== emptyHtml) {
+            jobsList.innerHTML = emptyHtml;
+            lastJobsHtml = emptyHtml;
+          }
           return;
         }
 
-        jobsList.innerHTML = jobs.map(job => {
-          const dateStr = (job.createdAt || '').substring(0, 16).replace('T', ' ');
-          const pagesNote = job.options?.pages ? ' • p.' + job.options.pages : '';
+        const nextHtml = jobs.map(job => {
+          const safeId = escapeHtml(job.id);
+          const safeUrlId = encodeURIComponent(job.id || '');
+          const safeFilename = escapeHtml(job.filename);
+          const dateStr = escapeHtml(formatDate(job.createdAt));
+          const pagesNote = job.options?.pages ? ' • p.' + escapeHtml(job.options.pages) : '';
+          const errNote = job.errorMessage ? ' • ' + escapeHtml(job.errorMessage) : '';
+          const warnHtml = job.warningMessage
+            ? '<p class="text-xs text-amber-600 mt-1"><i class="fa-solid fa-circle-exclamation mr-1"></i>' + escapeHtml(job.warningMessage) + '</p>'
+            : '';
+
           let badge = '';
+          let progressBar = '';
           if (job.status === 'completed') {
             badge =
-              '<a href="/api/jobs/' + job.id + '/download/mono" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700"><i class="fa-solid fa-file-pdf mr-1"></i>日本語PDF</a>' +
-              '<a href="/api/jobs/' + job.id + '/download/dual" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200"><i class="fa-solid fa-book-open mr-1"></i>対訳PDF</a>';
+              '<a href="/api/jobs/' + safeUrlId + '/download/mono" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700"><i class="fa-solid fa-file-pdf mr-1"></i>日本語PDF</a>' +
+              '<a href="/api/jobs/' + safeUrlId + '/download/dual" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200"><i class="fa-solid fa-book-open mr-1"></i>対訳PDF</a>' +
+              '<button type="button" data-delete-id="' + safeId + '" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50" title="ジョブとファイルを削除"><i class="fa-solid fa-trash-can pointer-events-none"></i></button>';
           } else if (job.status === 'failed') {
-            badge = '<span class="px-2.5 py-1 rounded-full text-xs bg-rose-100 text-rose-800" title="' + (job.errorMessage || '') + '"><i class="fa-solid fa-triangle-exclamation"></i> 失敗</span>';
+            badge =
+              '<span class="px-2.5 py-1 rounded-full text-xs bg-rose-100 text-rose-800" title="' + escapeHtml(job.errorMessage || '') + '"><i class="fa-solid fa-triangle-exclamation"></i> 失敗</span>' +
+              '<button type="button" data-delete-id="' + safeId + '" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50" title="ジョブとファイルを削除"><i class="fa-solid fa-trash-can pointer-events-none"></i></button>';
           } else {
-            badge = '<span class="px-2.5 py-1 rounded-full text-xs bg-amber-100 text-amber-800 animate-pulse"><i class="fa-solid fa-spinner fa-spin"></i> ' + (job.stage || job.status) + '</span>';
+            const rawStageLabel = job.stage === 'waiting_worker' ? 'ワーカー待機中' : (job.stage === 'queued' ? '待機中' : (job.stage || job.status));
+            const stageLabel = escapeHtml(rawStageLabel);
+            const countText = job.stageTotal > 0 ? ' ' + Number(job.stageCurrent || 0) + '/' + Number(job.stageTotal) + escapeHtml(job.stageUnit || '') : '';
+            const pct = Math.min(Math.max(Number(job.progressPercent || 0), 0), 100);
+            const pctText = pct > 0 ? ' (' + pct + '%)' : '';
+            badge = '<span class="px-2.5 py-1 rounded-full text-xs bg-amber-100 text-amber-800 whitespace-nowrap"><i class="fa-solid fa-spinner fa-spin mr-1"></i>' + stageLabel + countText + pctText + '</span>';
+            progressBar = '<div class="mt-2 w-full bg-slate-100 rounded-full h-1.5 overflow-hidden"><div class="bg-indigo-600 h-1.5 rounded-full transition-all duration-300" style="width:' + pct + '%"></div></div>';
           }
 
-          return '<div class="py-4 flex items-center justify-between hover:bg-slate-50 px-3 rounded-lg">' +
-            '<div><p class="text-sm font-semibold text-indigo-600">' + job.filename + '</p>' +
-            '<p class="text-xs text-slate-400">' + dateStr + pagesNote + (job.errorMessage ? ' • ' + job.errorMessage : '') + '</p></div>' +
-            '<div class="flex items-center space-x-2">' + badge + '</div></div>';
+          return '<div class="py-4 hover:bg-slate-50 px-3 rounded-lg">' +
+            '<div class="flex items-center justify-between gap-4">' +
+            '<div class="min-w-0 flex-1"><p class="text-sm font-semibold text-indigo-600 truncate">' + safeFilename + '</p>' +
+            '<p class="text-xs text-slate-400">' + dateStr + pagesNote + errNote + '</p>' + warnHtml + '</div>' +
+            '<div class="flex items-center space-x-2 shrink-0">' + badge + '</div></div>' +
+            progressBar + '</div>';
         }).join('');
+
+        if (nextHtml !== lastJobsHtml) {
+          jobsList.innerHTML = nextHtml;
+          lastJobsHtml = nextHtml;
+        }
       } catch (e) {
         console.error(e);
       }
     }
+
+    async function deleteJob(jobId) {
+      if (!confirm('このジョブと関連ファイル（翻訳前・翻訳済みPDF）を削除しますか？')) return;
+      try {
+        const res = await fetch('/api/jobs/' + encodeURIComponent(jobId), { method: 'DELETE' });
+        if (res.ok) {
+          updateJobs();
+        } else {
+          const data = await res.json().catch(() => ({}));
+          alert('削除に失敗しました: ' + (data.error || res.status));
+        }
+      } catch (err) {
+        alert('削除エラー: ' + err);
+      }
+    }
+
+    jobsList.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-delete-id]');
+      if (btn) deleteJob(btn.dataset.deleteId);
+    });
 
     updateJobs();
     setInterval(updateJobs, 3000);

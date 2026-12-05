@@ -5,5 +5,5 @@
     "moduleResolution": "Bundler",
     "jsx": "react-jsx"
   },
-  "include": ["entrypoints/**/*", ".wxt/types/**/*"]
+  "include": ["entrypoints/**/*", "lib/**/*", ".wxt/types/**/*"]
 }

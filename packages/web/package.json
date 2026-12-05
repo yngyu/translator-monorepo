@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",
-    "@translator/core": "workspace:*",
     "dotenv": "^16.4.7",
     "hono": "^4.6.14"
   },

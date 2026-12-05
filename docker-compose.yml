@@ -2,7 +2,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: apps/web/Dockerfile
+      dockerfile: packages/web/Dockerfile
     ports:
       - "3000:3000"
     environment:
@@ -17,7 +17,7 @@ services:
 
   pdf-worker:
     build:
-      context: ./services/pdf-worker
+      context: ./packages/pdf-worker
       dockerfile: Dockerfile
     environment:
       LLAMA_API_URL: ${LLAMA_API_URL:?LLAMA_API_URL must be set in .env}

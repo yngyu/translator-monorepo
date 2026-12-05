@@ -1,5 +1,23 @@
-import { ClientConfig, TranslationOptions } from "./types.js";
-import { buildSystemPrompt } from "./prompt.js";
+export type TargetLanguage = "ja" | "en" | string;
+export type FormStyle = "polite" | "plain";
+
+export interface TranslationOptions {
+  targetLang?: TargetLanguage;
+  form?: FormStyle;
+}
+
+export interface ClientConfig {
+  apiUrl: string;
+  apiKey?: string;
+  modelName?: string;
+  timeoutMs?: number;
+}
+
+export function buildSystemPrompt(options?: TranslationOptions): string {
+  const targetLang = options?.targetLang || "ja";
+  const form = options?.form || "polite";
+  return `[plamo-translate]\ntarget_lang=${targetLang}\nform=${form}`;
+}
 
 export class LlamaClient {
   private apiUrl: string;
@@ -42,11 +60,11 @@ export class LlamaClient {
       stream: false,
     };
 
+    let lastError: unknown;
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
-
         const res = await fetch(this.apiUrl, {
           method: "POST",
           headers,
@@ -54,18 +72,20 @@ export class LlamaClient {
           signal: controller.signal,
         });
 
-        clearTimeout(timeoutId);
-
         if (res.ok) {
           const data = (await res.json()) as {
-            choices: Array<{ message: { content: string } }>;
+            choices?: Array<{ message?: { content?: string } }>;
           };
-          return data.choices[0]?.message?.content?.trim() || "";
+          const content = data.choices?.[0]?.message?.content?.trim();
+          if (content) return content;
+          lastError = new Error("Empty response from translation API");
+        } else {
+          lastError = new Error(`Translation API returned HTTP ${res.status}`);
         }
       } catch (err) {
-        if (attempt === maxRetries) {
-          console.warn(`[LlamaClient] Translation failed after ${maxRetries} attempts:`, err);
-        }
+        lastError = err;
+      } finally {
+        clearTimeout(timeoutId);
       }
 
       if (attempt < maxRetries) {
@@ -73,13 +93,9 @@ export class LlamaClient {
       }
     }
 
-    // Fallback: return original text to avoid failing the pipeline
-    return trimmed;
+    throw lastError instanceof Error ? lastError : new Error(String(lastError || "Translation failed"));
   }
 
-  /**
-   * Streaming translation for real-time UI / browser extensions.
-   */
   async *translateStream(
     text: string,
     options?: TranslationOptions
@@ -109,6 +125,7 @@ export class LlamaClient {
       method: "POST",
       headers,
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
 
     if (!res.ok || !res.body) {
@@ -143,6 +160,17 @@ export class LlamaClient {
             // Ignore parse errors on chunks
           }
         }
+      }
+    }
+
+    const trailing = (buffer + decoder.decode()).trim();
+    if (trailing.startsWith("data: ") && trailing !== "data: [DONE]") {
+      try {
+        const data = JSON.parse(trailing.slice(6));
+        const delta = data.choices?.[0]?.delta?.content;
+        if (delta) yield delta;
+      } catch {
+        // Ignore parse errors on trailing chunk
       }
     }
   }
