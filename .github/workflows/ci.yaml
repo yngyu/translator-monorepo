@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - develop
+  pull_request:
+    branches:
+      - master
+      - develop
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: Node.js typecheck & build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web & extension (Chrome)
+        run: pnpm run build
+
+      - name: Typecheck extension
+        run: pnpm --filter @translator/extension compile
+
+      - name: Build extension (Firefox)
+        run: pnpm --filter @translator/extension build:firefox
+
+  pdf-worker:
+    name: Python lint & check (pdf-worker)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/pdf-worker
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: packages/pdf-worker/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --frozen --no-dev --no-install-project
+
+      - name: Lint with ruff
+        run: uvx ruff check src/
+
+      - name: Check Python syntax
+        run: uv run --no-dev python -m py_compile src/app.py src/pdf_links.py src/translator.py
+
+  docker-build:
+    name: Docker build (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: web
+            context: .
+            file: packages/web/Dockerfile
+          - name: pdf-worker
+            context: packages/pdf-worker
+            file: packages/pdf-worker/Dockerfile
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: false
+          platforms: linux/amd64
+          cache-from: type=gha,scope=${{ matrix.name }}
+          provenance: 'false'
+
+  actionlint:
+    name: actionlint
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Run actionlint
+        uses: reviewdog/action-actionlint@v1

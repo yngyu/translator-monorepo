@@ -31,7 +31,7 @@ export class JobManager {
   async init(): Promise<void> {
     await fs.mkdir(this.storageDir, { recursive: true });
     await this.loadExistingJobs();
-    // Pod 再起動時に未完了のタスクがあれば自動再開 (BabelDOC の翻訳キャッシュが再利用される)
+    // Automatically resume any incomplete jobs after a Pod restart (reusing BabelDOC's translation cache)
     this.resumeIncompleteJobs();
   }
 

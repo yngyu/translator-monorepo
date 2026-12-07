@@ -1,5 +1,6 @@
 import logging
 import threading
+
 import openai
 from babeldoc.translator.translator import BaseTranslator
 
