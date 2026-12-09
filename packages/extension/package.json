@@ -13,8 +13,8 @@
     "compile": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/chrome": "^0.0.308",
-    "typescript": "^5.7.2",
-    "wxt": "^0.20.1"
+    "@types/chrome": "^0.3.10",
+    "typescript": "^7.0.2",
+    "wxt": "^0.21.5"
   }
 }
