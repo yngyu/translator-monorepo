@@ -1,8 +1,6 @@
-FROM node:22-slim AS builder
+FROM node:26-slim AS builder
 
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+RUN npm install -g pnpm@12.18.0
 
 WORKDIR /app
 
@@ -12,7 +10,7 @@ COPY packages/web ./packages/web
 RUN pnpm --filter @translator/web install --frozen-lockfile
 RUN pnpm --filter @translator/web build
 
-FROM node:22-slim AS runner
+FROM node:26-slim AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production
