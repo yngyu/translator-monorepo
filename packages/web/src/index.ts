@@ -145,79 +145,83 @@ app.get("/api/jobs/:id/download/dual", async (c) => {
 // Front-End Web UI
 app.get("/", (c) => {
   const html = `<!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
   <title>PLaMo PDF Translator</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    :root { color-scheme: dark; }
+  </style>
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen">
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
   <div class="max-w-4xl mx-auto px-4 py-10">
     <header class="mb-10 text-center">
-      <div class="inline-flex items-center justify-center p-3 bg-indigo-100 text-indigo-600 rounded-2xl mb-4 shadow-sm">
+      <div class="inline-flex items-center justify-center p-3 bg-indigo-500/15 text-indigo-400 border border-indigo-500/25 rounded-2xl mb-4 shadow-sm">
         <i class="fa-solid fa-file-pdf text-3xl"></i>
       </div>
-      <h1 class="text-3xl font-extrabold tracking-tight text-slate-900">PLaMo PDF 翻訳</h1>
-      <p class="text-slate-500 mt-2 text-sm">
+      <h1 class="text-3xl font-extrabold tracking-tight text-slate-50">PLaMo PDF 翻訳</h1>
+      <p class="text-slate-400 mt-2 text-sm">
         BabelDOC レイアウト維持エンジン ＋ PLaMo-3-Translate（日本語PDF / 見開き対訳PDF 同時生成）
       </p>
     </header>
 
-    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 mb-10">
+    <div class="bg-slate-900 rounded-2xl shadow-lg shadow-black/20 border border-slate-800 p-8 mb-10">
       <form id="upload-form" class="space-y-6">
-        <div id="drop-zone" class="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-xl p-8 text-center cursor-pointer transition-colors bg-slate-50 hover:bg-indigo-50/30">
+        <div id="drop-zone" class="border-2 border-dashed border-slate-700 hover:border-indigo-400 rounded-xl p-8 text-center cursor-pointer transition-colors bg-slate-950/60 hover:bg-indigo-500/10">
           <input type="file" id="file-input" accept=".pdf" class="hidden">
           <div class="flex flex-col items-center pointer-events-none">
-            <i class="fa-solid fa-cloud-arrow-up text-4xl text-slate-400 mb-3"></i>
-            <p class="text-sm font-semibold text-slate-700" id="file-name-display">
+            <i class="fa-solid fa-cloud-arrow-up text-4xl text-slate-500 mb-3"></i>
+            <p class="text-sm font-semibold text-slate-300" id="file-name-display">
               PDFファイルをドラッグ＆ドロップ、またはクリックして選択
             </p>
           </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
-            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">文体</label>
+          <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800">
+            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">文体</label>
             <div class="flex space-x-4">
               <label class="inline-flex items-center cursor-pointer">
-                <input type="radio" name="form" value="polite" class="text-indigo-600" checked>
-                <span class="ml-2 text-sm text-slate-700">です・ます</span>
+                <input type="radio" name="form" value="polite" class="accent-indigo-500" checked>
+                <span class="ml-2 text-sm text-slate-200">です・ます</span>
               </label>
               <label class="inline-flex items-center cursor-pointer">
-                <input type="radio" name="form" value="plain" class="text-indigo-600">
-                <span class="ml-2 text-sm text-slate-700">だ・である</span>
+                <input type="radio" name="form" value="plain" class="accent-indigo-500">
+                <span class="ml-2 text-sm text-slate-200">だ・である</span>
               </label>
             </div>
           </div>
 
-          <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
-            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">レイアウト</label>
+          <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800">
+            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">レイアウト</label>
             <label class="inline-flex items-center cursor-pointer mt-1">
-              <input type="checkbox" id="split-short-lines" class="rounded text-indigo-600" checked>
-              <span class="ml-2 text-sm text-slate-700">短い行の改行を維持</span>
+              <input type="checkbox" id="split-short-lines" class="rounded accent-indigo-500" checked>
+              <span class="ml-2 text-sm text-slate-200">短い行の改行を維持</span>
             </label>
           </div>
 
-          <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
-            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">ページ指定 (任意)</label>
+          <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800">
+            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">ページ指定 (任意)</label>
             <input type="text" id="pages-input" placeholder="例: 1-5, 8 (空欄で全ページ)"
-              class="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              class="w-full px-3 py-1.5 text-sm bg-slate-900 text-slate-100 placeholder-slate-500 border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
           </div>
         </div>
 
-        <button type="submit" id="submit-btn" class="w-full py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow-sm transition-all flex items-center justify-center space-x-2">
+        <button type="submit" id="submit-btn" class="w-full py-3.5 px-4 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium rounded-xl shadow-sm transition-all flex items-center justify-center space-x-2">
           <i class="fa-solid fa-wand-magic-sparkles"></i>
           <span>翻訳タスクを開始</span>
         </button>
       </form>
     </div>
 
-    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
-      <h2 class="text-lg font-bold text-slate-900 mb-6">タスク一覧 (自動更新)</h2>
-      <div class="divide-y divide-slate-100" id="jobs-list">
-        <p class="text-slate-400 text-sm text-center py-4">読み込み中...</p>
+    <div class="bg-slate-900 rounded-2xl shadow-lg shadow-black/20 border border-slate-800 p-8">
+      <h2 class="text-lg font-bold text-slate-100 mb-6">タスク一覧 (自動更新)</h2>
+      <div class="divide-y divide-slate-800" id="jobs-list">
+        <p class="text-slate-500 text-sm text-center py-4">読み込み中...</p>
       </div>
     </div>
   </div>
@@ -233,15 +237,21 @@ app.get("/", (c) => {
     fileInput.addEventListener('change', () => {
       if (fileInput.files.length > 0) {
         fileNameDisplay.textContent = fileInput.files[0].name;
-        fileNameDisplay.classList.add('text-indigo-600', 'font-bold');
+        fileNameDisplay.classList.remove('text-slate-300');
+        fileNameDisplay.classList.add('text-indigo-400', 'font-bold');
       }
     });
 
-    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('border-indigo-500'); });
-    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-indigo-500'));
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-indigo-400', 'bg-indigo-500/10');
+    });
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-indigo-400', 'bg-indigo-500/10');
+    });
     dropZone.addEventListener('drop', (e) => {
       e.preventDefault();
-      dropZone.classList.remove('border-indigo-500');
+      dropZone.classList.remove('border-indigo-400', 'bg-indigo-500/10');
       if (e.dataTransfer.files.length > 0) {
         const dropped = e.dataTransfer.files[0];
         if (!dropped.name.toLowerCase().endsWith('.pdf') && dropped.type !== 'application/pdf') {
@@ -250,7 +260,8 @@ app.get("/", (c) => {
         }
         fileInput.files = e.dataTransfer.files;
         fileNameDisplay.textContent = dropped.name;
-        fileNameDisplay.classList.add('text-indigo-600', 'font-bold');
+        fileNameDisplay.classList.remove('text-slate-300');
+        fileNameDisplay.classList.add('text-indigo-400', 'font-bold');
       }
     });
 
@@ -274,7 +285,8 @@ app.get("/", (c) => {
         if (res.ok) {
           fileInput.value = '';
           fileNameDisplay.textContent = 'PDFファイルをドラッグ＆ドロップ、またはクリックして選択';
-          fileNameDisplay.classList.remove('text-indigo-600', 'font-bold');
+          fileNameDisplay.classList.remove('text-indigo-400', 'font-bold');
+          fileNameDisplay.classList.add('text-slate-300');
           updateJobs();
         } else {
           const data = await res.json().catch(() => ({}));
@@ -318,7 +330,7 @@ app.get("/", (c) => {
         if (!res.ok) return;
         const jobs = await res.json();
         if (jobs.length === 0) {
-          const emptyHtml = '<p class="text-slate-400 text-sm text-center py-4">タスクはありません</p>';
+          const emptyHtml = '<p class="text-slate-500 text-sm text-center py-4">タスクはありません</p>';
           if (lastJobsHtml !== emptyHtml) {
             jobsList.innerHTML = emptyHtml;
             lastJobsHtml = emptyHtml;
@@ -334,33 +346,33 @@ app.get("/", (c) => {
           const pagesNote = job.options?.pages ? ' • p.' + escapeHtml(job.options.pages) : '';
           const errNote = job.errorMessage ? ' • ' + escapeHtml(job.errorMessage) : '';
           const warnHtml = job.warningMessage
-            ? '<p class="text-xs text-amber-600 mt-1"><i class="fa-solid fa-circle-exclamation mr-1"></i>' + escapeHtml(job.warningMessage) + '</p>'
+            ? '<p class="text-xs text-amber-400 mt-1"><i class="fa-solid fa-circle-exclamation mr-1"></i>' + escapeHtml(job.warningMessage) + '</p>'
             : '';
 
           let badge = '';
           let progressBar = '';
           if (job.status === 'completed') {
             badge =
-              '<a href="/api/jobs/' + safeUrlId + '/download/mono" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700"><i class="fa-solid fa-file-pdf mr-1"></i>日本語PDF</a>' +
-              '<a href="/api/jobs/' + safeUrlId + '/download/dual" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200"><i class="fa-solid fa-book-open mr-1"></i>対訳PDF</a>' +
-              '<button type="button" data-delete-id="' + safeId + '" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50" title="ジョブとファイルを削除"><i class="fa-solid fa-trash-can pointer-events-none"></i></button>';
+              '<a href="/api/jobs/' + safeUrlId + '/download/mono" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-500 transition-colors"><i class="fa-solid fa-file-pdf mr-1"></i>日本語PDF</a>' +
+              '<a href="/api/jobs/' + safeUrlId + '/download/dual" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition-colors"><i class="fa-solid fa-book-open mr-1"></i>対訳PDF</a>' +
+              '<button type="button" data-delete-id="' + safeId + '" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-400 hover:bg-rose-500/15 hover:text-rose-300 transition-colors" title="ジョブとファイルを削除"><i class="fa-solid fa-trash-can pointer-events-none"></i></button>';
           } else if (job.status === 'failed') {
             badge =
-              '<span class="px-2.5 py-1 rounded-full text-xs bg-rose-100 text-rose-800" title="' + escapeHtml(job.errorMessage || '') + '"><i class="fa-solid fa-triangle-exclamation"></i> 失敗</span>' +
-              '<button type="button" data-delete-id="' + safeId + '" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50" title="ジョブとファイルを削除"><i class="fa-solid fa-trash-can pointer-events-none"></i></button>';
+              '<span class="px-2.5 py-1 rounded-full text-xs bg-rose-500/15 text-rose-300 border border-rose-500/30" title="' + escapeHtml(job.errorMessage || '') + '"><i class="fa-solid fa-triangle-exclamation"></i> 失敗</span>' +
+              '<button type="button" data-delete-id="' + safeId + '" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-400 hover:bg-rose-500/15 hover:text-rose-300 transition-colors" title="ジョブとファイルを削除"><i class="fa-solid fa-trash-can pointer-events-none"></i></button>';
           } else {
             const rawStageLabel = job.stage === 'waiting_worker' ? 'ワーカー待機中' : (job.stage === 'queued' ? '待機中' : (job.stage || job.status));
             const stageLabel = escapeHtml(rawStageLabel);
             const countText = job.stageTotal > 0 ? ' ' + Number(job.stageCurrent || 0) + '/' + Number(job.stageTotal) + escapeHtml(job.stageUnit || '') : '';
             const pct = Math.min(Math.max(Number(job.progressPercent || 0), 0), 100);
             const pctText = pct > 0 ? ' (' + pct + '%)' : '';
-            badge = '<span class="px-2.5 py-1 rounded-full text-xs bg-amber-100 text-amber-800 whitespace-nowrap"><i class="fa-solid fa-spinner fa-spin mr-1"></i>' + stageLabel + countText + pctText + '</span>';
-            progressBar = '<div class="mt-2 w-full bg-slate-100 rounded-full h-1.5 overflow-hidden"><div class="bg-indigo-600 h-1.5 rounded-full transition-all duration-300" style="width:' + pct + '%"></div></div>';
+            badge = '<span class="px-2.5 py-1 rounded-full text-xs bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap"><i class="fa-solid fa-spinner fa-spin mr-1"></i>' + stageLabel + countText + pctText + '</span>';
+            progressBar = '<div class="mt-2 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden"><div class="bg-indigo-500 h-1.5 rounded-full transition-all duration-300" style="width:' + pct + '%"></div></div>';
           }
 
-          return '<div class="py-4 hover:bg-slate-50 px-3 rounded-lg">' +
+          return '<div class="py-4 hover:bg-slate-800/50 px-3 rounded-lg transition-colors">' +
             '<div class="flex items-center justify-between gap-4">' +
-            '<div class="min-w-0 flex-1"><p class="text-sm font-semibold text-indigo-600 truncate">' + safeFilename + '</p>' +
+            '<div class="min-w-0 flex-1"><p class="text-sm font-semibold text-indigo-400 truncate">' + safeFilename + '</p>' +
             '<p class="text-xs text-slate-400">' + dateStr + pagesNote + errNote + '</p>' + warnHtml + '</div>' +
             '<div class="flex items-center space-x-2 shrink-0">' + badge + '</div></div>' +
             progressBar + '</div>';
